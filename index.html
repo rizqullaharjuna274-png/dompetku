@@ -916,18 +916,16 @@
 
         // ============================================================
         // KONFIGURASI FIREBASE UNTUK LOGIN GOOGLE DI GITHUB PAGES
-        // Tempelkan firebaseConfig Anda di bawah ini saat hosting sendiri:
         // ============================================================
-        const MANUAL_FIREBASE_CONFIG = null;
-        // Contoh:
-        // const MANUAL_FIREBASE_CONFIG = {
-        //   apiKey: "AIza...",
-        //   authDomain: "project.firebaseapp.com",
-        //   projectId: "project-id",
-        //   storageBucket: "project.appspot.com",
-        //   messagingSenderId: "123456789",
-        //   appId: "1:123456789:web:abc..."
-        // };
+        const MANUAL_FIREBASE_CONFIG = {
+            apiKey: "AIzaSyDaTGLQU1J0qZWaQyuWJxTby3xVbFbEreY",
+            authDomain: "dompetku-arjuna.firebaseapp.com",
+            projectId: "dompetku-arjuna",
+            storageBucket: "dompetku-arjuna.firebasestorage.app",
+            messagingSenderId: "903545030142",
+            appId: "1:903545030142:web:eb48e9eac4deeca4cdacaf",
+            measurementId: "G-0PLDKL4J1L"
+        };
 
         const appIdEnv = typeof __app_id !== 'undefined' ? __app_id : 'dompetku-app';
         let activeFbConfig = MANUAL_FIREBASE_CONFIG;
