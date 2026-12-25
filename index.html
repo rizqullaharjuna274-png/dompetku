@@ -160,11 +160,11 @@
             </div>
         </div>
 
-        <!-- Banner Data Contoh -->
+        <!-- Banner Data Contoh (Hanya tampil saat BELUM login) -->
         <div id="demoBanner" class="hidden mb-6 card-moni p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-sky-50/75 border-sky-200">
             <div class="flex items-start gap-2.5 text-xs sm:text-sm text-moni-navy">
                 <span class="px-2.5 py-0.5 rounded-full bg-moni-soft text-moni-softText font-bold text-[11px] shrink-0 mt-0.5">Contoh</span>
-                <p class="leading-relaxed">Menampilkan data contoh <strong>Okt–Des 2026</strong> agar hitung otomatis tabungan, kantong, dan grafik langsung hidup. Kamu bebas edit atau mulai dari kosong.</p>
+                <p class="leading-relaxed">Menampilkan data contoh <strong>Okt–Des 2026</strong> untuk pratinjau. Login dengan Google atau hapus contoh untuk mulai dari kosong.</p>
             </div>
             <div class="flex items-center gap-2 shrink-0 self-end sm:self-center">
                 <button id="btnClearDemo" class="text-xs font-bold px-3 py-1.5 rounded-full bg-white text-rose-600 border border-rose-200 hover:bg-rose-50 transition">Hapus Contoh</button>
@@ -269,7 +269,7 @@
                         </div>
                         <div class="mt-4 bg-slate-50 border border-gray-200/80 rounded-2xl p-4 space-y-2.5">
                             <div class="flex items-center justify-between gap-2">
-                                <span id="goalNameDisplay" class="font-extrabold text-moni-navy text-sm">Target Tabungan</span>
+                                <span id="goalNameDisplay" class="font-extrabold text-moni-navy text-sm">Target Tabungan Utama</span>
                                 <span id="goalPctBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-moni-blue text-white">0%</span>
                             </div>
                             <div class="flex items-baseline justify-between text-xs text-slate-500">
@@ -309,7 +309,7 @@
                     <p class="text-xs text-slate-500 mt-0.5 mb-4">Pemasukan vs Pengeluaran vs Uang Tertabung</p>
                     <div class="relative min-h-[240px]">
                         <canvas id="trendChart" class="w-full max-h-[250px]"></canvas>
-                        <div id="trendSvgFallback" class="hidden w-full overflow-x-auto"></div>
+                        <div id="trendEmpty" class="hidden h-[220px] flex items-center justify-center text-sm text-slate-400">Belum ada data transaksi bulanan</div>
                     </div>
                 </div>
                 <div class="lg:col-span-2 card-moni p-6 flex flex-col">
@@ -559,7 +559,7 @@
                             <input id="inputImportJSON" type="file" accept=".json,application/json" class="hidden">
                         </label>
                     </div>
-                    <div class="pt-3 border-t border-gray-100 grid grid-cols-2 gap-2.5">
+                    <div id="accountActionsGrid" class="pt-3 border-t border-gray-100 grid grid-cols-2 gap-2.5">
                         <button id="btnReloadDemo" class="py-2.5 px-3 rounded-full border border-gray-300 text-slate-700 hover:bg-gray-50 text-xs font-bold transition">Muat Data Contoh</button>
                         <button id="btnDeleteAll" class="py-2.5 px-3 rounded-full border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 text-xs font-bold transition">Hapus Semua Data</button>
                     </div>
@@ -933,7 +933,7 @@
             try { activeFbConfig = JSON.parse(__firebase_config); } catch (e) {}
         }
 
-        let fbApp = null, fbAuth = null, fbDb = null, currentUser = null, unsubSnap = null, applyingRemote = false;
+        let fbApp = null, fbAuth = null, fbDb = null, currentUser = null, unsubSnap = null, applyingRemote = false, demoCleanedThisSession = false;
         if (activeFbConfig && activeFbConfig.apiKey) {
             try {
                 fbApp = initializeApp(activeFbConfig);
@@ -970,10 +970,15 @@
         const pad = (n) => String(n).padStart(2, '0');
         const parseNum = (s) => Number(String(s || '').replace(/\D/g, '')) || 0;
         const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const todayStr = () => {
+            const d = new Date();
+            return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+        };
 
         // ---------- STATE ----------
-        let currentYear = 2026;
-        let currentMonth = 11; // Desember 2026
+        const now = new Date();
+        let currentYear = now.getFullYear();
+        let currentMonth = now.getMonth();
         let activeTab = 'ringkasan';
         let heroMode = 'month';
         let modalTxType = 'expense';
@@ -986,6 +991,20 @@
 
         function defaultBudgets() {
             const b = {}; EXPENSE_CATEGORIES.forEach(c => b[c.name] = c.defaultBudget); return b;
+        }
+        function zeroBudgets() {
+            const b = {}; EXPENSE_CATEGORIES.forEach(c => b[c.name] = 0); return b;
+        }
+        function createEmptyState() {
+            return {
+                isDemo: false,
+                openingBalance: 0,
+                transactions: [],
+                budgets: zeroBudgets(),
+                goal: { name: 'Target Tabungan Utama', target: 0, deadline: '' },
+                pockets: [],
+                pocketHistory: []
+            };
         }
 
         function createSeedData() {
@@ -1030,7 +1049,7 @@
             };
         }
 
-        let state = createSeedData();
+        let state = createEmptyState();
 
         // ---------- PENYIMPANAN ----------
         function loadLocal() {
@@ -1042,8 +1061,8 @@
                         isDemo: Boolean(p.isDemo),
                         openingBalance: Number(p.openingBalance) || 0,
                         transactions: Array.isArray(p.transactions) ? p.transactions : [],
-                        budgets: { ...defaultBudgets(), ...(p.budgets || {}) },
-                        goal: p.goal || { name: 'Target Tabungan Utama', target: 10000000, deadline: '2027-08' },
+                        budgets: { ...zeroBudgets(), ...(p.budgets || {}) },
+                        goal: p.goal || { name: 'Target Tabungan Utama', target: 0, deadline: '' },
                         pockets: Array.isArray(p.pockets) ? p.pockets : [],
                         pocketHistory: Array.isArray(p.pocketHistory) ? p.pocketHistory : []
                     };
@@ -1069,16 +1088,42 @@
 
         function subscribeUserData(uid) {
             if (unsubSnap) unsubSnap();
-            unsubSnap = onSnapshot(getUserDocRef(uid), (snap) => {
-                if (!snap.exists()) return;
+            unsubSnap = onSnapshot(getUserDocRef(uid), async (snap) => {
+                if (!snap.exists()) {
+                    // Akun baru (belum ada dokumen di Firestore): pastikan mulai bersih tanpa data contoh
+                    if (state.isDemo) {
+                        state = createEmptyState();
+                        saveLocal();
+                        renderAll();
+                        try {
+                            await setDoc(getUserDocRef(uid), { ...state, updatedAt: new Date().toISOString() });
+                        } catch (e) { console.warn('Cloud init error:', e); }
+                    }
+                    return;
+                }
                 const d = snap.data();
+                // Jika data di cloud masih ditandai sebagai data contoh, bersihkan otomatis untuk pengguna yang sudah login
+                if (d.isDemo && !demoCleanedThisSession) {
+                    demoCleanedThisSession = true;
+                    const clean = createEmptyState();
+                    applyingRemote = true;
+                    state = clean;
+                    saveLocal();
+                    renderAll();
+                    applyingRemote = false;
+                    try {
+                        await setDoc(getUserDocRef(uid), { ...clean, updatedAt: new Date().toISOString() });
+                        showToast('Data contoh otomatis dibersihkan untuk akunmu!');
+                    } catch (e) { console.warn('Cloud clean error:', e); }
+                    return;
+                }
                 applyingRemote = true;
                 state = {
-                    isDemo: Boolean(d.isDemo),
+                    isDemo: false,
                     openingBalance: Number(d.openingBalance) || 0,
                     transactions: Array.isArray(d.transactions) ? d.transactions : [],
-                    budgets: { ...defaultBudgets(), ...(d.budgets || {}) },
-                    goal: d.goal || { name: 'Target Tabungan Utama', target: 10000000, deadline: '2027-08' },
+                    budgets: { ...zeroBudgets(), ...(d.budgets || {}) },
+                    goal: d.goal || { name: 'Target Tabungan Utama', target: 0, deadline: '' },
                     pockets: Array.isArray(d.pockets) ? d.pockets : [],
                     pocketHistory: Array.isArray(d.pocketHistory) ? d.pocketHistory : []
                 };
@@ -1094,6 +1139,8 @@
                 currentUser = user;
                 const btnL = document.getElementById('btnHeaderLogin');
                 const btnP = document.getElementById('btnHeaderProfile');
+                const btnDemo = document.getElementById('btnReloadDemo');
+                const btnDelAll = document.getElementById('btnDeleteAll');
                 if (user) {
                     btnL.classList.add('hidden'); btnP.classList.remove('hidden'); btnP.classList.add('flex');
                     document.getElementById('headerAvatar').src = user.photoURL || 'https://placehold.co/64x64/e0f4ff/0077cc?text=U';
@@ -1103,11 +1150,24 @@
                     document.getElementById('modalUserAvatar').src = user.photoURL || 'https://placehold.co/64x64/e0f4ff/0077cc?text=U';
                     document.getElementById('modalUserName').textContent = user.displayName || 'Pengguna Google';
                     document.getElementById('modalUserEmail').textContent = user.email || '';
+                    // Sembunyikan tombol Muat Data Contoh saat sudah login
+                    btnDemo.classList.add('hidden');
+                    btnDelAll.classList.add('col-span-2');
+                    // Bersihkan data contoh lokal seketika saat terdeteksi sudah login
+                    if (state.isDemo) {
+                        state = createEmptyState();
+                        saveLocal();
+                    }
+                    renderAll();
                     subscribeUserData(user.uid);
                 } else {
+                    demoCleanedThisSession = false;
                     btnL.classList.remove('hidden'); btnP.classList.add('hidden'); btnP.classList.remove('flex');
                     document.getElementById('accountGuestBox').classList.remove('hidden');
                     document.getElementById('accountUserBox').classList.add('hidden');
+                    btnDemo.classList.remove('hidden');
+                    btnDelAll.classList.remove('col-span-2');
+                    renderAll();
                 }
             });
         }
@@ -1120,13 +1180,21 @@
                 return showToast('Konfigurasi Firebase belum dipasang', true);
             }
             try {
+                const wasDemo = state.isDemo;
+                const localSnapshot = JSON.parse(JSON.stringify(state));
                 const res = await signInWithPopup(fbAuth, new GoogleAuthProvider());
                 const snap = await getDoc(getUserDocRef(res.user.uid));
-                if (!snap.exists() && state.transactions.length > 0) {
+                // Hanya tawarkan migrasi jika data lokal BUKAN data contoh
+                if (!snap.exists() && !wasDemo && (localSnapshot.transactions.length > 0 || localSnapshot.pockets.length > 0)) {
                     openConfirm('Migrasi Data Lokal ke Akun Google?', 'Data transaksi, budget, dan nama kantong di browser ini akan disalin ke akun Google kamu.', 'Pindahkan Data', async () => {
-                        await persistState(); showToast('Data lokal berhasil disalin ke Cloud!');
+                        state = localSnapshot;
+                        await persistState();
+                        renderAll();
+                        showToast('Data lokal berhasil disalin ke Cloud!');
                     }, false);
-                } else showToast(`Halo, ${res.user.displayName || 'Pengguna'}!`);
+                } else {
+                    showToast(`Halo, ${res.user.displayName || 'Pengguna'}!`);
+                }
             } catch (err) { showToast('Login Google dibatalkan atau gagal.', true); }
         }
 
@@ -1222,7 +1290,8 @@
             document.getElementById('monthLabelDesk').textContent = `${MONTH_NAMES[currentMonth]} ${currentYear}`;
             document.getElementById('monthLabelMob').textContent = `${MONTH_NAMES[currentMonth].slice(0,3)} ${currentYear}`;
             const bannerClosed = localStorage.getItem(BANNER_KEY) === '1';
-            document.getElementById('demoBanner').classList.toggle('hidden', !(state.isDemo && !bannerClosed && state.transactions.length > 0));
+            // Banner contoh HANYA muncul saat pengguna BELUM login
+            document.getElementById('demoBanner').classList.toggle('hidden', !(!currentUser && state.isDemo && !bannerClosed && state.transactions.length > 0));
             const s = calcSummary();
             renderDashboard(s);
             renderTransactions(s.mTxs);
@@ -1258,7 +1327,9 @@
                 const pct = limit > 0 ? Math.round((spent / limit) * 100) : (spent > 0 ? 100 : 0);
                 const rem = limit - spent;
                 const barCls = pct >= 100 ? 'bg-rose-500' : pct >= 75 ? 'bg-amber-500' : 'bg-emerald-500';
-                const status = pct >= 100 ? '<span class="bg-rose-50 text-rose-600 border border-rose-200 text-[11px] font-bold px-2.5 py-0.5 rounded-full">Melebihi</span>'
+                const status = limit === 0 && spent === 0
+                    ? '<span class="bg-slate-100 text-slate-600 border border-gray-200 text-[11px] font-bold px-2.5 py-0.5 rounded-full">Belum diatur</span>'
+                    : pct >= 100 ? '<span class="bg-rose-50 text-rose-600 border border-rose-200 text-[11px] font-bold px-2.5 py-0.5 rounded-full">Melebihi</span>'
                     : pct >= 75 ? '<span class="bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-bold px-2.5 py-0.5 rounded-full">Waspada</span>'
                     : '<span class="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold px-2.5 py-0.5 rounded-full">Aman</span>';
                 return `
@@ -1269,7 +1340,7 @@
                         </div>
                         <div class="flex items-baseline justify-between mb-2"><span class="text-xl font-extrabold text-moni-navy">${formatRp(spent)}</span><span class="text-xs text-slate-500">dari ${formatRp(limit)}</span></div>
                         <div class="w-full h-2.5 bg-gray-100 rounded-full overflow-hidden mb-1.5"><div class="h-full rounded-full ${barCls}" style="width:${Math.min(100, Math.max(0, pct))}%"></div></div>
-                        <p class="text-xs font-semibold ${rem < 0 ? 'text-rose-600' : 'text-emerald-600'}">${rem < 0 ? `Overbudget ${formatRp(Math.abs(rem))}` : `Sisa aman ${formatRp(rem)}`}</p>
+                        <p class="text-xs font-semibold ${limit === 0 && spent === 0 ? 'text-slate-400' : rem < 0 ? 'text-rose-600' : 'text-emerald-600'}">${limit === 0 && spent === 0 ? 'Atur limit di tab Budget' : rem < 0 ? `Overbudget ${formatRp(Math.abs(rem))}` : `Sisa aman ${formatRp(rem)}`}</p>
                     </div>`;
             }).join('');
 
@@ -1284,15 +1355,15 @@
                     </div>`).join('');
 
             // Target Tabungan Utama
-            const g = state.goal || { name: 'Target Tabungan', target: 10000000, deadline: '' };
+            const g = state.goal || { name: 'Target Tabungan Utama', target: 0, deadline: '' };
             const gPct = g.target > 0 ? Math.min(100, Math.max(0, Math.round((s.allNet / g.target) * 100))) : 0;
-            document.getElementById('goalNameDisplay').textContent = g.name;
+            document.getElementById('goalNameDisplay').textContent = g.name || 'Target Tabungan Utama';
             document.getElementById('goalPctBadge').textContent = `${gPct}%`;
             document.getElementById('goalCurrentDisplay').textContent = formatRp(s.allNet);
             document.getElementById('goalTargetDisplay').textContent = formatRp(g.target);
             document.getElementById('goalProgressBar').style.width = `${gPct}%`;
             const rem = Math.max(0, g.target - s.allNet);
-            document.getElementById('goalEtaDisplay').textContent = rem === 0 ? '🎉 Target tercapai!' : s.avgSaving > 0 ? `±${Math.ceil(rem / s.avgSaving)} bulan lagi` : 'Tingkatkan tabungan';
+            document.getElementById('goalEtaDisplay').textContent = g.target <= 0 ? 'Atur nominal targetmu' : rem === 0 ? '🎉 Target tercapai!' : s.avgSaving > 0 ? `±${Math.ceil(rem / s.avgSaving)} bulan lagi` : 'Tingkatkan tabungan';
             document.getElementById('goalDeadlineDisplay').textContent = g.deadline ? `Target ${g.deadline}` : 'Fleksibel';
 
             // 5 Transaksi Terbaru
@@ -1337,7 +1408,7 @@
             document.getElementById('txFilterCount').textContent = `${filtered.length} transaksi`;
             document.getElementById('txFilterSumIn').textContent = `+${formatRp(filtered.filter(t=>t.type==='income').reduce((s,t)=>s+Number(t.amount),0))}`;
             document.getElementById('txFilterSumOut').textContent = `-${formatRp(filtered.filter(t=>t.type==='expense').reduce((s,t)=>s+Number(t.amount),0))}`;
-            document.getElementById('txListContainer').innerHTML = filtered.length === 0 ? `<div class="text-center py-10 text-sm text-slate-400">Tidak ada transaksi yang cocok.</div>` : filtered.map(t => renderTxRow(t, true)).join('');
+            document.getElementById('txListContainer').innerHTML = filtered.length === 0 ? `<div class="text-center py-10 text-sm text-slate-400">Belum ada transaksi di bulan ini.</div>` : filtered.map(t => renderTxRow(t, true)).join('');
         }
 
         // ---------- RENDER BUDGET ----------
@@ -1351,8 +1422,8 @@
             bar.className = `h-full rounded-full transition-all duration-500 ${pct >= 100 ? 'bg-rose-500' : pct >= 75 ? 'bg-amber-500' : 'bg-moni-blue'}`;
             document.getElementById('budgetTotalPct').textContent = `${pct}% terpakai`;
             const st = document.getElementById('budgetTotalStatus');
-            st.textContent = pct >= 100 ? 'Melebihi' : pct >= 75 ? 'Waspada' : 'Aman';
-            st.className = `font-bold ${pct >= 100 ? 'text-rose-600' : pct >= 75 ? 'text-amber-600' : 'text-emerald-600'}`;
+            st.textContent = s.budgetTotal === 0 ? 'Belum diatur' : pct >= 100 ? 'Melebihi' : pct >= 75 ? 'Waspada' : 'Aman';
+            st.className = `font-bold ${s.budgetTotal === 0 ? 'text-slate-400' : pct >= 100 ? 'text-rose-600' : pct >= 75 ? 'text-amber-600' : 'text-emerald-600'}`;
 
             const card = (cat) => {
                 const limit = Number(state.budgets[cat.name]) || 0;
@@ -1489,7 +1560,10 @@
             const entries = Object.entries(totals).sort((a, b) => b[1] - a[1]);
             const total = entries.reduce((s, [, v]) => s + v, 0);
             const canvas = document.getElementById('expenseChart'), empty = document.getElementById('expenseChartEmpty'), legend = document.getElementById('expenseChartLegend'), svg = document.getElementById('expenseSvgFallback');
-            if (!entries.length) { canvas.classList.add('hidden'); svg.classList.add('hidden'); empty.classList.remove('hidden'); legend.innerHTML = ''; return; }
+            if (!entries.length) {
+                if (expenseChart) { expenseChart.destroy(); expenseChart = null; }
+                canvas.classList.add('hidden'); svg.classList.add('hidden'); empty.classList.remove('hidden'); legend.innerHTML = ''; return;
+            }
             empty.classList.add('hidden');
             const labels = entries.map(([k]) => k), vals = entries.map(([, v]) => v), colors = entries.map(([k]) => getCatMeta(k, 'expense').color);
             legend.innerHTML = entries.map(([k, v], i) => `<div class="flex items-center justify-between text-xs"><span class="flex items-center gap-2 truncate"><i class="w-2.5 h-2.5 rounded-full inline-block" style="background:${colors[i]}"></i>${esc(k)}</span><span class="font-bold text-moni-navy shrink-0">${Math.round((v/total)*100)}%</span></div>`).join('');
@@ -1506,7 +1580,10 @@
         function renderPocketChart() {
             const canvas = document.getElementById('pocketChart'), empty = document.getElementById('pocketChartEmpty'), legend = document.getElementById('pocketChartLegend'), svg = document.getElementById('pocketSvgFallback');
             const total = state.pockets.reduce((s, p) => s + Number(p.amount || 0), 0);
-            if (total <= 0) { canvas.classList.add('hidden'); svg.classList.add('hidden'); empty.classList.remove('hidden'); legend.innerHTML = ''; return; }
+            if (total <= 0) {
+                if (pocketChart) { pocketChart.destroy(); pocketChart = null; }
+                canvas.classList.add('hidden'); svg.classList.add('hidden'); empty.classList.remove('hidden'); legend.innerHTML = ''; return;
+            }
             empty.classList.add('hidden');
             const labels = state.pockets.map(p => p.name), vals = state.pockets.map(p => Number(p.amount || 0)), colors = state.pockets.map(p => p.color || '#0099ff');
             legend.innerHTML = state.pockets.map((p, i) => `<div class="flex items-center justify-between text-xs"><span class="flex items-center gap-2 truncate"><i class="w-2.5 h-2.5 rounded-full inline-block" style="background:${colors[i]}"></i>${esc(p.name)}</span><span class="font-bold text-moni-navy shrink-0">${Math.round((vals[i]/total)*100)}%</span></div>`).join('');
@@ -1522,7 +1599,20 @@
 
         function renderTrendChart(monthlyList) {
             const canvas = document.getElementById('trendChart');
-            if (typeof window.Chart === 'undefined' || !monthlyList.length) return;
+            const empty = document.getElementById('trendEmpty');
+            if (!monthlyList.length) {
+                if (trendChart) { trendChart.destroy(); trendChart = null; }
+                canvas.classList.add('hidden');
+                empty.classList.remove('hidden');
+                return;
+            }
+            if (typeof window.Chart === 'undefined') {
+                canvas.classList.add('hidden');
+                empty.classList.remove('hidden');
+                return;
+            }
+            empty.classList.add('hidden');
+            canvas.classList.remove('hidden');
             const labels = monthlyList.map(x => { const [y, m] = x.key.split('-'); return `${MONTH_NAMES[parseInt(m,10)-1].slice(0,3)} ${y.slice(2)}`; });
             const ins = monthlyList.map(x => x.income), outs = monthlyList.map(x => x.expense), nets = monthlyList.map(x => x.income - x.expense);
             if (trendChart) { trendChart.data.labels = labels; trendChart.data.datasets[0].data = ins; trendChart.data.datasets[1].data = outs; trendChart.data.datasets[2].data = nets; trendChart.update(); }
@@ -1543,7 +1633,7 @@
             populateTxSelects(tx ? tx.type : 'expense');
             document.getElementById('txAmount').value = tx ? numFmt.format(tx.amount) : '';
             if (tx) document.getElementById('txCategory').value = tx.category;
-            document.getElementById('txDate').value = tx ? tx.date : '2026-12-25';
+            document.getElementById('txDate').value = tx ? tx.date : todayStr();
             document.getElementById('txPocket').value = tx ? (tx.pocketId || '') : '';
             document.getElementById('txNote').value = tx ? (tx.note || '') : '';
             openModal('txModal');
@@ -1561,6 +1651,7 @@
             openModal('pocketModal');
         }
         function openAutoSplitModal() {
+            if (!state.pockets.length) return showToast('Tambahkan minimal 1 kantong dulu', true);
             const s = calcSummary();
             splitMode = 'unalloc';
             const setBase = () => {
@@ -1633,12 +1724,22 @@
             document.getElementById('toggleHeroAll').addEventListener('click', () => { heroMode = 'all'; renderAll(); });
 
             document.getElementById('btnGoogleSignIn').addEventListener('click', handleGoogleLogin);
-            document.getElementById('btnGoogleSignOut').addEventListener('click', async () => { if (unsubSnap) unsubSnap(); await signOut(fbAuth); showToast('Berhasil keluar akun'); });
+            document.getElementById('btnGoogleSignOut').addEventListener('click', async () => {
+                if (unsubSnap) { unsubSnap(); unsubSnap = null; }
+                demoCleanedThisSession = false;
+                await signOut(fbAuth);
+                // Hapus data akun pribadi dari browser agar aman & kembalikan mode pratinjau
+                try { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(BANNER_KEY); } catch (e) {}
+                state = createSeedData();
+                saveLocal();
+                renderAll();
+                showToast('Berhasil keluar akun');
+            });
 
             document.getElementById('btnDismissBanner').addEventListener('click', () => { localStorage.setItem(BANNER_KEY, '1'); renderAll(); });
             document.getElementById('btnClearDemo').addEventListener('click', () => {
-                openConfirm('Hapus Data Contoh?', 'Semua transaksi contoh akan dikosongkan agar kamu bisa mulai dari nol.', 'Hapus Contoh', () => {
-                    state.transactions = []; state.pocketHistory = []; state.pockets.forEach(p => p.amount = 0); state.isDemo = false;
+                openConfirm('Hapus Data Contoh?', 'Semua transaksi, budget, dan kantong contoh akan dikosongkan agar kamu bisa mulai dari nol.', 'Hapus Contoh', () => {
+                    state = createEmptyState();
                     persistState(); renderAll(); showToast('Data contoh dihapus!');
                 });
             });
@@ -1674,7 +1775,7 @@
             document.getElementById('tab-budget').addEventListener('click', (e) => {
                 const b = e.target.closest('[data-save-budget]'); if (!b) return;
                 const cat = b.dataset.saveBudget, val = Math.max(0, Number(document.querySelector(`[data-budget-input="${CSS.escape(cat)}"]`).value) || 0);
-                state.budgets[cat] = val; persistState(); renderAll(); showToast(`Budget ${cat} disimpan!`);
+                state.budgets[cat] = val; state.isDemo = false; persistState(); renderAll(); showToast(`Budget ${cat} disimpan!`);
             });
 
             // Kantong CRUD + Inline Rename Events
@@ -1685,7 +1786,7 @@
                 const obj = { id: id || 'pkt-' + Date.now(), name: document.getElementById('pocketName').value.trim(), icon: document.getElementById('pocketIcon').value || '🏦', color: document.getElementById('pocketColor').value, percent: Math.min(100, Math.max(0, Number(document.getElementById('pocketPercent').value) || 0)), amount: parseNum(document.getElementById('pocketAmount').value), target: parseNum(document.getElementById('pocketTarget').value), note: document.getElementById('pocketNote').value.trim() };
                 if (id) { const i = state.pockets.findIndex(p => p.id === id); if (i !== -1) state.pockets[i] = obj; }
                 else state.pockets.push(obj);
-                persistState(); closeModal('pocketModal'); renderAll(); showToast('Kantong disimpan!');
+                state.isDemo = false; persistState(); closeModal('pocketModal'); renderAll(); showToast('Kantong disimpan!');
             });
 
             const pGrid = document.getElementById('pocketsGrid');
@@ -1733,8 +1834,8 @@
                 e.preventDefault();
                 const p = getPocketById(document.getElementById('adjustPocketId').value), amt = parseNum(document.getElementById('adjustAmount').value);
                 if (!p || amt <= 0) return showToast('Nominal harus lebih dari 0', true);
-                if (adjustMode === 'add') { p.amount = Number(p.amount) + amt; state.pocketHistory.push({ id: 'ph-' + Date.now(), date: '2026-12-25', kind: 'add', toId: p.id, fallbackName: p.name, amount: amt, note: document.getElementById('adjustNote').value.trim() }); }
-                else { p.amount = Math.max(0, Number(p.amount) - amt); state.pocketHistory.push({ id: 'ph-' + Date.now(), date: '2026-12-25', kind: 'sub', fromId: p.id, fallbackName: p.name, amount: amt, note: document.getElementById('adjustNote').value.trim() }); }
+                if (adjustMode === 'add') { p.amount = Number(p.amount) + amt; state.pocketHistory.push({ id: 'ph-' + Date.now(), date: todayStr(), kind: 'add', toId: p.id, fallbackName: p.name, amount: amt, note: document.getElementById('adjustNote').value.trim() }); }
+                else { p.amount = Math.max(0, Number(p.amount) - amt); state.pocketHistory.push({ id: 'ph-' + Date.now(), date: todayStr(), kind: 'sub', fromId: p.id, fallbackName: p.name, amount: amt, note: document.getElementById('adjustNote').value.trim() }); }
                 persistState(); closeModal('adjustModal'); renderAll(); showToast('Saldo kantong diperbarui!');
             });
 
@@ -1743,7 +1844,7 @@
                 const action = document.querySelector('input[name="delAction"]:checked')?.value || 'unallocated';
                 if (p.amount > 0 && action === 'move') {
                     const target = getPocketById(document.getElementById('delMoveTarget').value);
-                    if (target) { target.amount = Number(target.amount) + Number(p.amount); state.pocketHistory.push({ id: 'ph-' + Date.now(), date: '2026-12-25', kind: 'transfer', fromId: p.id, toId: target.id, fallbackFrom: p.name, fallbackTo: target.name, amount: p.amount, note: 'Saldo dipindah saat hapus kantong' }); }
+                    if (target) { target.amount = Number(target.amount) + Number(p.amount); state.pocketHistory.push({ id: 'ph-' + Date.now(), date: todayStr(), kind: 'transfer', fromId: p.id, toId: target.id, fallbackFrom: p.name, fallbackTo: target.name, amount: p.amount, note: 'Saldo dipindah saat hapus kantong' }); }
                 }
                 state.pockets = state.pockets.filter(x => x.id !== id);
                 persistState(); closeModal('deletePocketModal'); renderAll(); showToast(`Kantong "${p.name}" dihapus`);
@@ -1756,7 +1857,7 @@
                     const pct = Math.max(0, Number(document.querySelector(`[data-split-input="${CSS.escape(p.id)}"]`).value) || 0);
                     p.percent = pct;
                     const add = Math.round(base * pct / 100);
-                    if (add > 0) { p.amount = Number(p.amount) + add; state.pocketHistory.push({ id: 'ph-' + Date.now() + '-' + p.id, date: '2026-12-25', kind: 'split', toId: p.id, fallbackName: p.name, amount: add, note: `Bagi otomatis ${pct}%` }); }
+                    if (add > 0) { p.amount = Number(p.amount) + add; state.pocketHistory.push({ id: 'ph-' + Date.now() + '-' + p.id, date: todayStr(), kind: 'split', toId: p.id, fallbackName: p.name, amount: add, note: `Bagi otomatis ${pct}%` }); }
                 });
                 persistState(); closeModal('autoSplitModal'); renderAll(); showToast('Bagi otomatis berhasil diterapkan!');
             });
@@ -1774,7 +1875,7 @@
                 if (!from || !to || from.id === to.id) return showToast('Pilih 2 kantong berbeda', true);
                 if (amt <= 0) return showToast('Nominal harus lebih dari 0', true);
                 from.amount = Math.max(0, Number(from.amount) - amt); to.amount = Number(to.amount) + amt;
-                state.pocketHistory.push({ id: 'ph-' + Date.now(), date: '2026-12-25', kind: 'transfer', fromId: from.id, toId: to.id, fallbackFrom: from.name, fallbackTo: to.name, amount: amt, note: document.getElementById('trNote').value.trim() });
+                state.pocketHistory.push({ id: 'ph-' + Date.now(), date: todayStr(), kind: 'transfer', fromId: from.id, toId: to.id, fallbackFrom: from.name, fallbackTo: to.name, amount: amt, note: document.getElementById('trNote').value.trim() });
                 persistState(); closeModal('transferModal'); renderAll(); showToast(`Dana dipindah ke ${to.name}!`);
             });
 
@@ -1782,7 +1883,7 @@
             document.getElementById('btnEditOpening').addEventListener('click', () => { document.getElementById('openingInput').value = state.openingBalance ? numFmt.format(state.openingBalance) : ''; openModal('openingModal'); });
             document.getElementById('openingForm').addEventListener('submit', (e) => { e.preventDefault(); state.openingBalance = parseNum(document.getElementById('openingInput').value); persistState(); closeModal('openingModal'); renderAll(); showToast('Saldo awal diperbarui!'); });
 
-            document.getElementById('btnEditGoal').addEventListener('click', () => { document.getElementById('goalNameInput').value = state.goal.name; document.getElementById('goalTargetInput').value = numFmt.format(state.goal.target); document.getElementById('goalDeadlineInput').value = state.goal.deadline || ''; openModal('goalModal'); });
+            document.getElementById('btnEditGoal').addEventListener('click', () => { document.getElementById('goalNameInput').value = state.goal.name; document.getElementById('goalTargetInput').value = state.goal.target ? numFmt.format(state.goal.target) : ''; document.getElementById('goalDeadlineInput').value = state.goal.deadline || ''; openModal('goalModal'); });
             document.getElementById('goalForm').addEventListener('submit', (e) => { e.preventDefault(); state.goal = { name: document.getElementById('goalNameInput').value.trim(), target: parseNum(document.getElementById('goalTargetInput').value), deadline: document.getElementById('goalDeadlineInput').value }; persistState(); closeModal('goalModal'); renderAll(); showToast('Target tabungan diperbarui!'); });
 
             // Export / Import
@@ -1798,14 +1899,17 @@
                 r.onload = (ev) => {
                     try {
                         const d = JSON.parse(ev.target.result); if (!Array.isArray(d.transactions)) throw new Error();
-                        state = { isDemo: false, openingBalance: Number(d.openingBalance)||0, transactions: d.transactions, budgets: { ...defaultBudgets(), ...(d.budgets||{}) }, goal: d.goal||state.goal, pockets: Array.isArray(d.pockets)?d.pockets:state.pockets, pocketHistory: Array.isArray(d.pocketHistory)?d.pocketHistory:[] };
+                        state = { isDemo: false, openingBalance: Number(d.openingBalance)||0, transactions: d.transactions, budgets: { ...zeroBudgets(), ...(d.budgets||{}) }, goal: d.goal||{ name: 'Target Tabungan Utama', target: 0, deadline: '' }, pockets: Array.isArray(d.pockets)?d.pockets:[], pocketHistory: Array.isArray(d.pocketHistory)?d.pocketHistory:[] };
                         persistState(); renderAll(); showToast('Data JSON berhasil di-import!');
                     } catch { showToast('File JSON tidak valid', true); }
                 };
                 r.readAsText(f); e.target.value = '';
             });
             document.getElementById('btnReloadDemo').addEventListener('click', () => openConfirm('Muat Data Contoh?', 'Data saat ini akan diganti dengan data contoh Okt–Des 2026.', 'Muat Contoh', () => { state = createSeedData(); localStorage.removeItem(BANNER_KEY); persistState(); renderAll(); showToast('Data contoh dimuat!'); }, false));
-            document.getElementById('btnDeleteAll').addEventListener('click', () => openConfirm('Hapus Semua Data?', 'Semua transaksi, kantong, dan riwayat akan dikosongkan.', 'Hapus Semua', () => { state.transactions = []; state.pockets = []; state.pocketHistory = []; state.openingBalance = 0; state.isDemo = false; persistState(); renderAll(); showToast('Semua data dihapus'); }));
+            document.getElementById('btnDeleteAll').addEventListener('click', () => openConfirm('Hapus Semua Data?', 'Semua transaksi, budget, kantong, target, dan riwayat akan dikosongkan ke 0.', 'Hapus Semua', () => {
+                state = createEmptyState();
+                persistState(); renderAll(); showToast('Semua data dihapus');
+            }));
 
             document.getElementById('confirmCancel').addEventListener('click', () => closeModal('confirmModal'));
             document.getElementById('confirmOk').addEventListener('click', () => { const cb = confirmCb; closeModal('confirmModal'); if (cb) cb(); });
